@@ -9,10 +9,13 @@ import com.example.banking.support.AbstractIntegrationTest;
 import com.example.banking.support.TestDataFactory;
 import com.example.banking.support.TestTokenFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -44,7 +47,17 @@ class LoggingIT extends AbstractIntegrationTest {
     @Autowired
     private AccrualService accrualService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private final String run = UUID.randomUUID().toString().substring(0, 8);
+
+    @BeforeEach
+    @AfterEach
+    void resetSeedBalances() {
+        jdbcTemplate.update(
+                "update accounts set balance = initial_deposit where user_id in (1, 2, 3, 4)");
+    }
 
     @Test
     void logsCorrelationIdWithoutPasswordsTokensOrFullContactPii() throws Exception {
