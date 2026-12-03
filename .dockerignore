@@ -1,0 +1,24 @@
+# Служебные каталоги и локальные настройки
+.git/
+.idea/
+.vscode/
+.specify/
+.opencode/
+specs/
+docs/
+.github/
+
+# Секреты и переменные окружения
+.env
+.env.*
+
+# Артефакты сборки, логи и покрытие
+target/
+build/
+out/
+*.log
+logs/
+coverage/
+
+# Документация запуска не нужна внутри образа
+README.md

@@ -1,0 +1,76 @@
+spring:
+  application:
+    name: banking-user-service
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/banking}
+    username: ${DB_USERNAME:banking}
+    password: ${DB_PASSWORD:banking}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 30000
+      validation-timeout: 5000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    timeout: 2s
+    connect-timeout: 2s
+
+  cache:
+    type: redis
+
+  jackson:
+    default-property-inclusion: non_null
+    time-zone: UTC
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    redis:
+      enabled: false
+
+springdoc:
+  show-actuator: true
+
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:local-development-only-secret-change-me-32-bytes}
+    expiration-seconds: 86400
+  accrual:
+    enabled: ${APP_ACCRUAL_ENABLED:true}
+    interval-ms: ${APP_ACCRUAL_INTERVAL_MS:30000}
+  cache:
+    public-user-ttl-seconds: 60
+    user-search-ttl-seconds: 60
+  openapi:
+    server-url: ${APP_OPENAPI_SERVER_URL:http://localhost:8080}

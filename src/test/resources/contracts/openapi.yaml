@@ -1,0 +1,844 @@
+openapi: 3.0.3
+info:
+  title: Banking User Service API
+  version: 1.0.0
+  description: |
+    REST API for the Senior Java test assignment: users, contacts, search,
+    JWT authentication, money transfers, and periodic balance accrual.
+
+    All money values are RUB with two decimal places. All timestamps are ISO-8601 UTC.
+    Dates of birth are returned as `DD.MM.YYYY`; requests accept `DD.MM.YYYY` or ISO-8601.
+servers:
+  - url: http://localhost:8080
+    description: Local Docker Compose / Spring Boot
+security:
+  - bearerAuth: []
+tags:
+  - name: Authentication
+  - name: Users
+  - name: Contacts
+  - name: Transfers
+  - name: Operations
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Log in with email or phone and password
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              emailLogin:
+                value:
+                  login: alice@example.com
+                  password: Password123!
+              phoneLogin:
+                value:
+                  login: "79001112233"
+                  password: Password123!
+      responses:
+        '200':
+          description: Authenticated; returns a bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              examples:
+                success:
+                  value:
+                    accessToken: eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOjEsImlhdCI6MTc2NDU2MDAwMCwiZXhwIjoxNzY0NjQ2NDAwfQ.signature
+                    tokenType: Bearer
+                    expiresInSeconds: 86400
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/users/me:
+    get:
+      tags: [Users]
+      summary: Get the current user's profile with balance
+      description: The user is resolved from the JWT. Balance is visible only to its owner.
+      operationId: getMyProfile
+      responses:
+        '200':
+          description: Current user's profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+              examples:
+                alice:
+                  value:
+                    id: 1
+                    name: Alice Ivanova
+                    dateOfBirth: '01.05.1990'
+                    emails:
+                      - id: 1
+                        email: alice@example.com
+                      - id: 2
+                        email: alice.work@example.com
+                    phones:
+                      - id: 1
+                        phone: '79001112233'
+                      - id: 2
+                        phone: '79001112244'
+                    balance: 1000.00
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: Search users with filters and pagination
+      description: |
+        Any authenticated user may search any user. Filters are combined with AND.
+        `dateOfBirth` is strict (`date_of_birth > value`), `phone` and `email` are exact
+        after normalization, and `name` is a case-sensitive prefix (`LIKE 'text%'`).
+        Wildcard characters `%` and `_` in `name` are treated literally.
+        The response never contains balances.
+      operationId: searchUsers
+      parameters:
+        - $ref: '#/components/parameters/DateOfBirthFilter'
+        - $ref: '#/components/parameters/PhoneFilter'
+        - $ref: '#/components/parameters/EmailFilter'
+        - $ref: '#/components/parameters/NameFilter'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: One page of matching users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePublicUser'
+              examples:
+                page:
+                  value:
+                    content:
+                      - id: 1
+                        name: Alice Ivanova
+                        dateOfBirth: '01.05.1990'
+                        emails:
+                          - id: 1
+                            email: alice@example.com
+                          - id: 2
+                            email: alice.work@example.com
+                        phones:
+                          - id: 1
+                            phone: '79001112233'
+                          - id: 2
+                            phone: '79001112244'
+                    page: 0
+                    size: 20
+                    totalElements: 1
+                    totalPages: 1
+                    first: true
+                    last: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/users/{userId}:
+    get:
+      tags: [Users]
+      summary: Get another user's public profile
+      description: Public fields only; the balance is never included.
+      operationId: getPublicUser
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Public profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUser'
+              examples:
+                bob:
+                  value:
+                    id: 2
+                    name: Bob Petrov
+                    dateOfBirth: '12.11.1985'
+                    emails:
+                      - id: 3
+                        email: bob@example.com
+                    phones:
+                      - id: 3
+                        phone: '79002223344'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/users/me/emails:
+    post:
+      tags: [Contacts]
+      summary: Add an email to the current user
+      operationId: addEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+            examples:
+              newEmail:
+                value:
+                  email: alice.new@example.com
+      responses:
+        '201':
+          description: Email added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailContact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users/me/emails/{emailId}:
+    put:
+      tags: [Contacts]
+      summary: Replace one of the current user's emails
+      operationId: replaceEmail
+      parameters:
+        - $ref: '#/components/parameters/EmailIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '200':
+          description: Email replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailContact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Contacts]
+      summary: Delete one of the current user's emails
+      description: The last remaining email cannot be deleted.
+      operationId: deleteEmail
+      parameters:
+        - $ref: '#/components/parameters/EmailIdPath'
+      responses:
+        '204':
+          description: Email deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users/me/phones:
+    post:
+      tags: [Contacts]
+      summary: Add a phone to the current user
+      description: Accepts +7/8/7 formats with spaces, parentheses, and hyphens; stores 7XXXXXXXXXX.
+      operationId: addPhone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneRequest'
+            examples:
+              formatted:
+                value:
+                  phone: '+7 (900) 555-44-33'
+      responses:
+        '201':
+          description: Phone added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneContact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users/me/phones/{phoneId}:
+    put:
+      tags: [Contacts]
+      summary: Replace one of the current user's phones
+      operationId: replacePhone
+      parameters:
+        - $ref: '#/components/parameters/PhoneIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneRequest'
+      responses:
+        '200':
+          description: Phone replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneContact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Contacts]
+      summary: Delete one of the current user's phones
+      description: The last remaining phone cannot be deleted.
+      operationId: deletePhone
+      parameters:
+        - $ref: '#/components/parameters/PhoneIdPath'
+      responses:
+        '204':
+          description: Phone deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/transfers:
+    post:
+      tags: [Transfers]
+      summary: Transfer money to another user
+      description: |
+        The sender is always the authenticated user from the JWT; any `fromUserId`
+        in the body is ignored. Debit and credit are atomic. The optional explicit
+        `Idempotency-Key` makes retries safe: the same key and payload return the
+        original transfer with `replayed=true` (HTTP 200); the same key with a
+        different payload returns 409. Without a key, every request is a new
+        transfer: ten identical 10.00 transfers are ten operations.
+      operationId: createTransfer
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+            examples:
+              aliceToBob:
+                value:
+                  toUserId: 2
+                  amount: 250.00
+      responses:
+        '201':
+          description: Transfer completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+              examples:
+                created:
+                  value:
+                    id: 10
+                    fromUserId: 1
+                    toUserId: 2
+                    amount: 250.00
+                    createdAt: '2026-12-01T12:00:00Z'
+                    replayed: false
+        '200':
+          description: Idempotent replay of a previously completed transfer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+              examples:
+                replayed:
+                  value:
+                    id: 10
+                    fromUserId: 1
+                    toUserId: 2
+                    amount: 250.00
+                    createdAt: '2026-12-01T12:00:00Z'
+                    replayed: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /actuator/health:
+    get:
+      tags: [Operations]
+      summary: Application and database health
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                up:
+                  value:
+                    status: UP
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'JWT with a `userId` claim. Example: `Authorization: Bearer <token>`.'
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: Zero-based page number.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        default: 0
+    SizeParam:
+      name: size
+      in: query
+      required: false
+      description: Page size (1–100).
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+    DateOfBirthFilter:
+      name: dateOfBirth
+      in: query
+      required: false
+      description: 'Return users born strictly after this date. Accepts `YYYY-MM-DD` or `DD.MM.YYYY`.'
+      schema:
+        type: string
+        example: '1990-01-01'
+    PhoneFilter:
+      name: phone
+      in: query
+      required: false
+      description: Exact phone match after normalization to 7XXXXXXXXXX.
+      schema:
+        type: string
+        example: '79001112233'
+    EmailFilter:
+      name: email
+      in: query
+      required: false
+      description: Exact email match, case-insensitive.
+      schema:
+        type: string
+        format: email
+        maxLength: 200
+        example: alice@example.com
+    NameFilter:
+      name: name
+      in: query
+      required: false
+      description: Case-sensitive prefix (literal `LIKE 'text%'`); `%` and `_` are literal characters.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 500
+        example: Ali
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    EmailIdPath:
+      name: emailId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    PhoneIdPath:
+      name: phoneId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional explicit client key (1–64 characters) for safe retries; the only deduplication signal. Without it, identical transfers are distinct.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        example: transfer-2026-12-01-001
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Email or phone number.
+          example: alice@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 500
+          example: Password123!
+
+    TokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresInSeconds]
+      properties:
+        accessToken:
+          type: string
+          description: HS256 JWT containing the `userId` claim.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresInSeconds:
+          type: integer
+          format: int64
+          example: 86400
+
+    EmailContact:
+      type: object
+      required: [id, email]
+      properties:
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+          format: email
+          maxLength: 200
+
+    PhoneContact:
+      type: object
+      required: [id, phone]
+      properties:
+        id:
+          type: integer
+          format: int64
+        phone:
+          type: string
+          pattern: '^7[0-9]{10}$'
+          example: '79001112233'
+
+    UserProfile:
+      type: object
+      required: [id, name, dateOfBirth, emails, phones, balance]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 500
+        dateOfBirth:
+          type: string
+          pattern: '^\d{2}\.\d{2}\.\d{4}$'
+          description: Date of birth in DD.MM.YYYY format.
+          example: '01.05.1990'
+        emails:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmailContact'
+        phones:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneContact'
+        balance:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+          description: Current balance in RUB, two decimal places.
+          example: 1000.00
+
+    PublicUser:
+      type: object
+      required: [id, name, dateOfBirth, emails, phones]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 500
+        dateOfBirth:
+          type: string
+          pattern: '^\d{2}\.\d{2}\.\d{4}$'
+          description: Date of birth in DD.MM.YYYY format.
+          example: '01.05.1990'
+        emails:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmailContact'
+        phones:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneContact'
+
+    PagePublicUser:
+      type: object
+      required: [content, page, size, totalElements, totalPages, first, last]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicUser'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          format: int32
+          minimum: 0
+        first:
+          type: boolean
+        last:
+          type: boolean
+
+    EmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          example: alice.new@example.com
+
+    PhoneRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: 'Accepted formats: +7XXXXXXXXXX, 8XXXXXXXXXX, 7XXXXXXXXXX, with optional spaces, parentheses, and hyphens.'
+          example: '+7 (900) 555-44-33'
+
+    TransferRequest:
+      type: object
+      required: [toUserId, amount]
+      properties:
+        toUserId:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 2
+        amount:
+          type: number
+          multipleOf: 0.01
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 1000000000.00
+          description: Amount in RUB, at most two decimal places.
+          example: 250.00
+
+    TransferResponse:
+      type: object
+      required: [id, fromUserId, toUserId, amount, createdAt, replayed]
+      properties:
+        id:
+          type: integer
+          format: int64
+        fromUserId:
+          type: integer
+          format: int64
+        toUserId:
+          type: integer
+          format: int64
+        amount:
+          type: number
+          multipleOf: 0.01
+        createdAt:
+          type: string
+          format: date-time
+        replayed:
+          type: boolean
+          description: True when this response is an idempotent replay; balances were not changed again.
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: amount
+        message:
+          type: string
+          example: must be greater than 0
+
+    ApiError:
+      type: object
+      required: [timestamp, status, code, message, path, traceId]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          format: int32
+        code:
+          type: string
+          description: Stable machine-readable error code.
+          example: INSUFFICIENT_FUNDS
+        message:
+          type: string
+          example: Insufficient funds for this transfer
+        path:
+          type: string
+          example: /api/v1/transfers
+        traceId:
+          type: string
+          example: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: UP
+
+  responses:
+    BadRequest:
+      description: Invalid request (validation, malformed JSON, bad date, self-transfer)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            validation:
+              value:
+                timestamp: '2026-12-01T12:00:00Z'
+                status: 400
+                code: VALIDATION_ERROR
+                message: Request validation failed
+                path: /api/v1/transfers
+                traceId: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f
+                fieldErrors:
+                  - field: amount
+                    message: must be greater than 0
+    Unauthorized:
+      description: Missing, invalid, or expired token; or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            invalidToken:
+              value:
+                timestamp: '2026-12-01T12:00:00Z'
+                status: 401
+                code: UNAUTHORIZED
+                message: Authentication is required
+                path: /api/v1/users/me
+                traceId: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f
+    NotFound:
+      description: User, contact, or recipient not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            missing:
+              value:
+                timestamp: '2026-12-01T12:00:00Z'
+                status: 404
+                code: RECIPIENT_NOT_FOUND
+                message: Recipient not found
+                path: /api/v1/transfers
+                traceId: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f
+    Conflict:
+      description: Business conflict (duplicate contact, last contact, insufficient funds, idempotency reuse)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            insufficientFunds:
+              value:
+                timestamp: '2026-12-01T12:00:00Z'
+                status: 409
+                code: INSUFFICIENT_FUNDS
+                message: Insufficient funds for this transfer
+                path: /api/v1/transfers
+                traceId: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f
+    InternalServerError:
+      description: Unexpected server error; details are in logs by traceId
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            error:
+              value:
+                timestamp: '2026-12-01T12:00:00Z'
+                status: 500
+                code: INTERNAL_ERROR
+                message: Internal server error
+                path: /api/v1/transfers
+                traceId: 4f1c2a9e-7b3d-4c1a-9f2e-8d6b5a4c3e2f

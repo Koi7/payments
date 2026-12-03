@@ -1,0 +1,52 @@
+# Артефакты сборки
+target/
+build/
+out/
+*.class
+*.jar
+*.war
+*.ear
+
+# Логи и покрытие
+*.log
+logs/
+coverage/
+
+# Локальные секреты и переменные окружения
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+
+# Служебные материалы Spec Kit и OpenCode
+specs/
+.specify/
+.opencode/
+
+# Настройки IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.settings/
+.classpath
+.project
+.factorypath
+
+# Временные файлы ОС и редакторов
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*~
+*.orig
+*.rej
+
+# Отчёты тестов
+*.exec
+*.hprof
+surefire-reports/
+failsafe-reports/
